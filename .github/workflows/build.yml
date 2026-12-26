@@ -37,7 +37,19 @@ jobs:
           gradle-version: 8.12
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
+      - name: Unzip source and locate Gradle project
+        run: |
+          unzip -q BorsikClient-1.21.4-src.zip -d extracted
+          BUILD_FILE=$(find extracted \( -name 'settings.gradle*' -o -name 'build.gradle*' \) | head -n 1)
+          if [ -z "$BUILD_FILE" ]; then
+            echo "Zip ichida build.gradle yoki settings.gradle topilmadi"
+            exit 1
+          fi
+          echo "GRADLE_DIR=$(dirname "$BUILD_FILE")" >> "$GITHUB_ENV"
+          echo "Gradle loyiha papkasi: $(dirname "$BUILD_FILE")"
+
       - name: Build with Gradle
+        working-directory: ${{ env.GRADLE_DIR }}
         run: gradle build --no-daemon --stacktrace
 
       - name: Upload mod jar
@@ -45,7 +57,7 @@ jobs:
         with:
           name: borsik-client
           path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
+            ${{ env.GRADLE_DIR }}/build/libs/*.jar
+            !${{ env.GRADLE_DIR }}/build/libs/*-sources.jar
           if-no-files-found: error
           retention-days: 30
