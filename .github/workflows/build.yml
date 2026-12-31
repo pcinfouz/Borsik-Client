@@ -29,8 +29,23 @@ jobs:
 
       - name: Extract and prepare Gradle files
         run: |
-          mkdir -p extracted
-          unzip -qo release_zip/DragonVisual.zip -d extracted
+          python3 - <<'EOF'
+          import os, zipfile
+
+          os.makedirs("extracted", exist_ok=True)
+          with zipfile.ZipFile("release_zip/DragonVisual.zip", "r") as zf:
+              for info in zf.infolist():
+                  rel = info.filename.replace("\\", "/").lstrip("/")
+                  if not rel or ".." in rel.split("/"):
+                      continue
+                  target = os.path.join("extracted", rel)
+                  if info.is_dir():
+                      os.makedirs(target, exist_ok=True)
+                  else:
+                      os.makedirs(os.path.dirname(target), exist_ok=True)
+                      with zf.open(info, "r") as src, open(target, "wb") as dst:
+                          dst.write(src.read())
+          EOF
 
           if [ -d "extracted/src/main/java/assets" ]; then
             mkdir -p src/main/resources
@@ -86,6 +101,7 @@ jobs:
           java.toolchain.languageVersion = JavaLanguageVersion.of(21)
           EOF
 
+          ls -la extracted || true
           ls -la src/main || true
 
       - name: Set up Java 21
