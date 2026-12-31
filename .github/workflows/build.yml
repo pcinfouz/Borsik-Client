@@ -1,0 +1,116 @@
+name: Build DragonVisual
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '.github/workflows/build.yml'
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag nomi'
+        required: true
+        default: 'v1.2-src'
+      asset_name:
+        description: 'Release ichidagi ZIP fayl nomi'
+        required: true
+        default: 'DragonVisual.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || github.event.inputs.release_tag || 'v1.2-src' }}
+      ASSET: ${{ github.event.inputs.asset_name || 'DragonVisual.zip' }}
+
+    steps:
+      - name: Download ZIP from Release
+        run: |
+          mkdir -p work
+          echo "Yuklanmoqda: $REPO ($TAG) -> $ASSET"
+          gh release download "$TAG" \
+            --repo "$REPO" \
+            --pattern "$ASSET" \
+            --dir work \
+            --clobber
+
+      - name: Extract ZIP (Windows \ paths -> Linux /)
+        run: |
+          python3 - <<'EOF'
+          import os, zipfile
+
+          zip_path = os.path.join("work", os.environ["ASSET"])
+          out_dir = os.path.abspath("src_project")
+          os.makedirs(out_dir, exist_ok=True)
+
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              for info in zf.infolist():
+                  name = info.filename.replace("\\", "/").lstrip("/")
+                  if not name or name.endswith("/"):
+                      if name:
+                          os.makedirs(os.path.join(out_dir, name), exist_ok=True)
+                      continue
+                  target = os.path.abspath(os.path.join(out_dir, name))
+                  if not target.startswith(out_dir + os.sep):
+                      continue
+                  os.makedirs(os.path.dirname(target), exist_ok=True)
+                  with zf.open(info, "r") as src, open(target, "wb") as dst:
+                      dst.write(src.read())
+
+          print("ZIP muvaffaqiyatli ochildi ->", out_dir)
+          EOF
+          ls -la src_project
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          build-root-directory: src_project
+
+      - name: Prepare gradlew
+        working-directory: src_project
+        run: |
+          test -f gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+
+      - name: Build JAR with Gradle
+        working-directory: src_project
+        run: ./gradlew build --no-daemon --stacktrace
+
+      - name: List built JARs
+        run: ls -lh src_project/build/libs/
+
+      - name: Upload built JAR artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DragonVisual-1.21.11
+          path: src_project/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach JARs to GitHub Release
+        run: |
+          shopt -s nullglob
+          jars=(src_project/build/libs/*.jar)
+          if [ ${#jars[@]} -eq 0 ]; then
+            echo "JAR fayllar topilmadi!"
+            exit 1
+          fi
+          gh release upload "$TAG" "${jars[@]}" \
+            --repo "$REPO" \
+            --clobber
